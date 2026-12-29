@@ -10,6 +10,10 @@ final class Updater: ObservableObject {
     @Published private(set) var status = Status.idle
     /// Version of the newer release, if any.
     @Published private(set) var latest: String?
+    /// Last time GitHub answered, kept across launches.
+    @Published private(set) var lastCheck = UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date {
+        didSet { UserDefaults.standard.set(lastCheck, forKey: "lastUpdateCheck") }
+    }
     @Published var automatic = UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic, forKey: "autoUpdate"); if automatic { Task { await check() } } }
     }
@@ -63,6 +67,7 @@ final class Updater: ObservableObject {
             let (data, _) = try await URLSession.shared.data(from: release)
             let found = try JSONDecoder().decode(Release.self, from: data)
             let tag = String(found.tag_name.drop { $0 == "v" })
+            lastCheck = Date()
             guard isNewer(tag), let asset = found.assets.first(where: { $0.name == "Fan-Control.zip" }) else {
                 latest = nil
                 status = .current

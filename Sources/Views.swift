@@ -1947,7 +1947,7 @@ struct SettingsView: View {
                 Toggle("", isOn: $updater.automatic).toggleStyle(.switch).labelsHidden()
             }
             Divider()
-            row("shippingbox", L("Sürüm \(updater.version)", "Version \(updater.version)"), stacks: true) {
+            row("shippingbox", L("Sürüm \(updater.version)", "Version \(updater.version)"), subtitle: lastCheckText, stacks: true) {
                 if updater.status == .current {
                     Label(updateStatus, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
@@ -2049,6 +2049,12 @@ struct SettingsView: View {
         about
     }
 
+    private var lastCheckText: String? {
+        guard let date = updater.lastCheck else { return nil }
+        let time = date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: isTurkish ? "tr_TR" : "en_US")))
+        return L("Son denetim: \(time)", "Last checked: \(time)")
+    }
+
     private var updateStatus: String {
         switch updater.status {
         case .idle: ""
@@ -2102,13 +2108,17 @@ struct SettingsView: View {
     }
 
     /// stacks: wide controls that don't fit move below the title; small switches stay right.
-    @ViewBuilder private func row<C: View>(_ icon: String, _ title: String, stacks: Bool = false, @ViewBuilder control: () -> C) -> some View {
+    @ViewBuilder private func row<C: View>(_ icon: String, _ title: String, subtitle: String? = nil, stacks: Bool = false, @ViewBuilder control: () -> C) -> some View {
         let badge = Image(systemName: icon).foregroundStyle(.white).frame(width: 28, height: 28)
             .background(brand, in: RoundedRectangle(cornerRadius: 8))
         let content = control()
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+        }
         let wide = HStack(spacing: 12) {
             badge
-            Text(title)
+            label
             Spacer()
             content
         }
@@ -2116,7 +2126,7 @@ struct SettingsView: View {
             ViewThatFits(in: .horizontal) {
                 wide
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) { badge; Text(title) }
+                    HStack(spacing: 12) { badge; label }
                     HStack(spacing: 12) { content }.padding(.leading, 40)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
