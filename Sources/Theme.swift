@@ -49,7 +49,8 @@ struct Backdrop: RawRepresentable, Hashable, CaseIterable {
     /// Names saved by 1.1 versions, which had their own list.
     private static let old = ["Gece": "midnight", "Okyanus": "ocean", "Mor": "lavender", "Gün batımı": "sunset",
                               "Gül": "lavender", "Sade": "classic", "Mat": "classic", "Mat Cam": "frost",
-                              "Cam": "glass", "Deri": "leather", "Yıldızlı Gece": "starry"]
+                              "Cam": "glass", "Deri": "leather", "Yıldızlı Gece": "starry",
+                              "emboss": "neumorph"]
 
     static let allCases = LifinlyTheme.all.compactMap { Backdrop(rawValue: $0.id) }
     static let standard = Backdrop(rawValue: "midnight") ?? allCases[0]
