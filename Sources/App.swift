@@ -243,8 +243,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         .background(Color(nsColor: .windowBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(.primary.opacity(0.15)))
         .overlay(shape.strokeBorder(Color(nsColor: ShadowView.highlight)).allowsHitTesting(false))
+        // The panel is resized here, after layout. Left to the hosting controller it was resized from inside
+        // its own layout pass, which could recurse until the stack overflowed (throttling warning, window open).
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
+            DispatchQueue.main.async { self?.resizePanel(size) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         let host = NSHostingController(rootView: content)
-        host.sizingOptions = .preferredContentSize
+        host.sizingOptions = []
         let new = MenuPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         new.contentViewController = host
         new.isOpaque = false // only for the rounded corners
@@ -255,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         new.hidesOnDeactivate = false
         new.isReleasedWhenClosed = false
         new.delegate = self
-        new.setContentSize(host.view.fittingSize)
+        new.setContentSize(host.sizeThatFits(in: .zero))
         panel = new
         let shade = ShadowWindow(radius: radius)
         shade.level = new.level
@@ -338,7 +345,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shadow?.surround(panel.frame)
     }
 
-    /// The content can grow (warnings, buttons); keep the top edge under the menu bar.
+    /// The content can grow (warnings, buttons).
+    private func resizePanel(_ size: CGSize) {
+        guard let panel, size.width > 0, size.height > 0, panel.frame.size != size else { return }
+        panel.setContentSize(size)
+    }
+
+    /// Keeps the top edge under the menu bar.
     func windowDidResize(_ notification: Notification) {
         if notification.object as? NSWindow === panel { placePanel() }
     }
