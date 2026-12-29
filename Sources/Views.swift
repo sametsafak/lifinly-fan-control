@@ -42,51 +42,6 @@ private let brand = LinearGradient(colors: [Color(red: 0.2, green: 0.75, blue: 0
 /// The bundled icon, so macOS's cached old one doesn't show.
 @MainActor private let appIcon = Bundle.main.image(forResource: "Round") ?? NSApp.applicationIconImage!
 
-/// Window background, chosen in Settings.
-enum Backdrop: String, CaseIterable {
-    case night = "Gece", ocean = "Okyanus", aurora = "Mor", sunset = "Gün batımı", rose = "Gül", plain = "Sade"
-    case matte = "Mat", frost = "Mat Cam", glass = "Cam", leather = "Deri", starry = "Yıldızlı Gece"
-
-    var title: String {
-        switch self {
-        case .night: L("Gece", "Night")
-        case .ocean: L("Okyanus", "Ocean")
-        case .aurora: L("Mor", "Purple")
-        case .sunset: L("Gün batımı", "Sunset")
-        case .rose: L("Gül", "Rose")
-        case .plain: L("Sade", "Plain")
-        case .matte: L("Mat", "Matte")
-        case .frost: L("Mat Cam", "Frosted glass")
-        case .glass: L("Cam", "Glass")
-        case .leather: L("Deri", "Leather")
-        case .starry: L("Yıldızlı Gece", "Starry night")
-        }
-    }
-
-    private var colors: [Color] {
-        func c(_ hex: Int) -> Color {
-            Color(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
-        }
-        return switch self {
-        case .night: [c(0x3B5BDB), c(0x22306E), c(0x0B1026)]
-        case .ocean: [c(0x22C1E0), c(0x2563EB), c(0x1E1B6B)]
-        case .aurora: [c(0x8B5CF6), c(0x4338CA), c(0x0F1B4D)]
-        case .sunset: [c(0xF59E0B), c(0xDB2777), c(0x4C1D95)]
-        case .rose: [c(0xF472B6), c(0x7C3AED), c(0x1E1B4B)]
-        case .plain, .matte, .frost, .glass, .leather, .starry: []
-        }
-    }
-
-    /// Translucent so text stays readable in light and dark mode.
-    var gradient: LinearGradient {
-        if let theme {
-            return LinearGradient(colors: [theme.top, theme.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
-        return LinearGradient(colors: colors.isEmpty ? [.clear] : colors.map { $0.opacity(0.38) },
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-}
-
 /// Equal-width columns; fewer columns as space shrinks.
 struct FlowGrid: Layout {
     var minWidth: CGFloat
@@ -126,7 +81,7 @@ struct FlowGrid: Layout {
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { content }
             .padding(padding)
@@ -136,45 +91,36 @@ struct Card<Content: View>: View {
     }
 }
 
-private let corner = RoundedRectangle(cornerRadius: 7, style: .continuous)
-
-/// Button background: the calendar's look on its themes, the app's own on the color backdrops.
-struct ButtonSurface<Themed: InsettableShape, Plain: Shape>: ViewModifier {
-    let shape: Themed
-    let plain: Plain
+/// Button background, as in the calendar.
+struct ButtonSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
     var on = true
-    /// Fill when on; nil (and blue, on themes) means the accent.
+    /// Fill when on; nil (and blue) means the theme's accent.
     var color: Color? = nil
-    /// Fill opacity when off.
-    var idle = 0.09
+    /// No surface at all when off.
+    var bare = false
     var pressed = false
     var small = false
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
     @State private var hover = false
 
     func body(content: Content) -> some View {
-        let label = content.foregroundStyle(on ? Color.white : .primary)
-        if let accent = backdrop.accent {
-            label
-                .background {
-                    if on || idle > 0 {
-                        ButtonFace(theme: backdrop, shape: shape, tint: on ? (color == .blue ? nil : color) ?? accent.fill : nil,
-                                   hover: hover, pressed: pressed, small: small)
-                    } else {
-                        shape.fill(.primary.opacity(hover ? 0.1 : 0))
-                    }
+        content
+            .foregroundStyle(on ? Color.white : .primary)
+            .background {
+                if on || !bare {
+                    ButtonFace(theme: backdrop, shape: shape,
+                               tint: on ? (color == .blue ? nil : color) ?? backdrop.accent.fill : nil,
+                               hover: hover, pressed: pressed, small: small)
+                } else {
+                    shape.fill(.primary.opacity(hover ? 0.1 : 0))
                 }
-                .contentShape(shape)
-                .scaleEffect(pressed ? 0.9 : 1)
-                .animation(.easeOut(duration: 0.12), value: pressed)
-                .animation(.easeOut(duration: 0.12), value: hover)
-                .onHover { hover = $0 }
-        } else {
-            label
-                .background(on ? color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(brand) : AnyShapeStyle(.primary.opacity(idle)), in: plain)
-                .opacity(pressed ? 0.7 : 1)
-                .contentShape(plain)
-        }
+            }
+            .contentShape(shape)
+            .scaleEffect(pressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: hover)
+            .onHover { hover = $0 }
     }
 }
 
@@ -184,7 +130,7 @@ struct PillButton: ButtonStyle {
         configuration.label
             .font(.system(.body, design: .rounded, weight: .semibold))
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .modifier(ButtonSurface(shape: Capsule(), plain: corner, on: filled, pressed: configuration.isPressed))
+            .modifier(ButtonSurface(shape: Capsule(), on: filled, pressed: configuration.isPressed))
     }
 }
 
@@ -195,48 +141,43 @@ struct TintButton: ButtonStyle {
         configuration.label
             .font(.system(.callout, design: .rounded, weight: .bold))
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .modifier(ButtonSurface(shape: Capsule(), plain: corner, color: color, pressed: configuration.isPressed, small: true))
+            .modifier(ButtonSurface(shape: Capsule(), color: color, pressed: configuration.isPressed, small: true))
     }
 }
 
-/// Segmented control: the calendar's capsule on its themes, the system one otherwise.
+/// Segmented control, as in the calendar.
 struct Segments<Value: Hashable>: View {
     @Binding var selection: Value
     let items: [(value: Value, title: String)]
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
     @Namespace private var space
 
     var body: some View {
-        if let accent = backdrop.accent {
-            HStack(spacing: 0) {
-                ForEach(items, id: \.value) { item in
-                    let on = item.value == selection
-                    Button { withAnimation(.snappy(duration: 0.24)) { selection = item.value } } label: {
-                        Text(item.title)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
-                            .foregroundStyle(backdrop == .leather ? .primary : on ? accent.text.mix(with: .primary, by: 0.4) : .primary.opacity(0.9))
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if on {
-                            ButtonFace(theme: backdrop, shape: Capsule(), small: true)
-                                .padding(3)
-                                .matchedGeometryEffect(id: "lens", in: space)
-                        }
+        HStack(spacing: 0) {
+            ForEach(items, id: \.value) { item in
+                let on = item.value == selection
+                Button { withAnimation(.snappy(duration: 0.24)) { selection = item.value } } label: {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+                        .foregroundStyle(backdrop.style == .leather || backdrop.style == .neu ? .primary
+                                         : on ? backdrop.accent.text.mix(with: .primary, by: 0.4) : .primary.opacity(0.9))
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .background {
+                    if on {
+                        ButtonFace(theme: backdrop, shape: Capsule(), small: true)
+                            .padding(3)
+                            .matchedGeometryEffect(id: "lens", in: space)
                     }
                 }
             }
-            .frame(height: 34)
-            .background(ButtonFace(theme: backdrop, shape: Capsule(), well: true))
-        } else {
-            Picker("", selection: $selection) {
-                ForEach(items, id: \.value) { Text($0.title).tag($0.value) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
         }
+        .frame(height: 34)
+        .background(ButtonFace(theme: backdrop, shape: Capsule(), well: true))
     }
 }
 
@@ -571,7 +512,7 @@ struct MainView: View {
     @ObservedObject var model: Model
     @AppStorage("page") private var page = Page.status
     @State private var sensor = ""
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
     @State private var postponed = false
     private let forceOnboarding = CommandLine.arguments.contains("--onboarding")
 
@@ -642,7 +583,7 @@ struct MainView: View {
                     }
                     .font(.system(.body, design: .rounded, weight: .medium))
                     .padding(.horizontal, 10).padding(.vertical, 9)
-                    .modifier(ButtonSurface(shape: Capsule(), plain: RoundedRectangle(cornerRadius: 10), on: page == p, idle: 0))
+                    .modifier(ButtonSurface(shape: Capsule(), on: page == p, bare: true))
                 }
                 .buttonStyle(.plain)
                 .help(p.title)
@@ -797,7 +738,7 @@ struct ThrottleWarning: View {
 struct PanelView: View {
     @ObservedObject var model: Model
     let open: () -> Void
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
 
     private var samples: [Sample] {
         let start = Date().addingTimeInterval(-300)
@@ -998,7 +939,7 @@ struct ModeButton: View {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 15, weight: .semibold))
                     .frame(width: 40, height: 40)
-                    .modifier(ButtonSurface(shape: Circle(), plain: Circle(), on: on, idle: 0.11, small: true))
+                    .modifier(ButtonSurface(shape: Circle(), on: on, small: true))
                 Text(name).font(.system(size: 10, weight: on ? .semibold : .regular))
                     .foregroundStyle(on ? .primary : .secondary)
                     .multilineTextAlignment(.center).lineLimit(2)
@@ -1014,7 +955,7 @@ struct ModeButton: View {
 // MARK: - Status
 
 struct StatusView: View {
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
     @ObservedObject var model: Model
     let showPalms: () -> Void
     @State private var minutes = 5.0
@@ -1094,7 +1035,7 @@ struct StatusView: View {
                 Text(L("Ne oldu?", "What happened?")).font(.headline)
                 Spacer()
                 Segments(selection: $minutes, items: [(5.0, L("5 dk", "5 min")), (15.0, L("15 dk", "15 min")), (60.0, L("1 saat", "1 hour"))])
-                    .frame(width: backdrop.accent == nil ? 180 : 220)
+                    .frame(width: 220)
             }
             .padding(.bottom, 10)
             chart(L("Sıcaklık (°C)", "Temperature (°C)"), \.temp, .orange, 20...105)
@@ -1611,7 +1552,7 @@ struct PresetsView: View {
         Button { model.active = id } label: {
             Text(L("Etkinleştir", "Activate")).font(.caption.weight(.semibold)).lineLimit(1)
                 .frame(maxWidth: .infinity).padding(.vertical, 3)
-                .modifier(ButtonSurface(shape: Capsule(), plain: corner, small: true))
+                .modifier(ButtonSurface(shape: Capsule(), small: true))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8).padding(.bottom, 6)
@@ -2022,7 +1963,7 @@ struct SettingsView: View {
     @AppStorage("showOnLaunch") private var showOnLaunch = false
     @State private var removing = false
     @State private var disabling = false
-    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @AppStorage("backdrop") private var backdrop = Backdrop.standard
 
     var body: some View {
         Card {
@@ -2089,12 +2030,13 @@ struct SettingsView: View {
         }
         Card {
             row("paintpalette", L("Arka plan", "Background")) { Text(backdrop.title).foregroundStyle(.secondary) }
-            FlowGrid(minWidth: 64, maxColumns: Backdrop.allCases.count) {
+            FlowGrid(minWidth: 64, maxColumns: 7) {
                 ForEach(Backdrop.allCases, id: \.self) { b in
                     Button { backdrop = b } label: {
-                        RoundedRectangle(cornerRadius: 10).fill(.background)
-                            .overlay(RoundedRectangle(cornerRadius: 10).fill(b.gradient))
-                            .overlay(RoundedRectangle(cornerRadius: 10).fill(b.gradient))
+                        RoundedRectangle(cornerRadius: 10).fill(b.gradient)
+                            .overlay(alignment: .bottomTrailing) {
+                                Circle().fill(b.accent.fill).frame(width: 12, height: 12).padding(6)
+                            }
                             .overlay(RoundedRectangle(cornerRadius: 10)
                                 .strokeBorder(backdrop == b ? Color.accentColor : .primary.opacity(0.15), lineWidth: backdrop == b ? 2 : 1))
                             .frame(height: 48)

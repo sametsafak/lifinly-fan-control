@@ -1,50 +1,83 @@
 import SwiftUI
 
-/// Shared Lifinly themes (matte, frost, glass, leather, starry), ported from Lifinly Calendar.
-/// Colors and textures should stay in step with the calendar.
+/// Draws the shared Lifinly themes (`LifinlyThemes.swift`) the way Lifinly Calendar does.
 
-private func nsColor(_ hex: Int, _ alpha: CGFloat) -> NSColor {
+private func nsColor(_ hex: UInt32, _ alpha: Double) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255,
             blue: CGFloat(hex & 255) / 255, alpha: alpha)
 }
 
 /// Color that follows light / dark mode.
-private func dyn(_ light: Int, _ dark: Int, alpha: CGFloat = 1) -> Color {
+private func dyn(_ light: UInt32, _ dark: UInt32, alpha: Double = 1) -> Color {
     Color(nsColor: NSColor(name: nil) {
         nsColor($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light, alpha)
     })
 }
 
-extension Backdrop {
-    /// Ground colors (top, bottom) and card surface; nil for the plain color backdrops.
-    var theme: (top: Color, bottom: Color, surface: Color)? {
-        switch self {
-        case .matte: (dyn(0xE8ECF1, 0x262A31), dyn(0xE8ECF1, 0x262A31), dyn(0xFFFFFF, 0x2C3038))
-        case .frost: (dyn(0xFCFDFF, 0x3E4858), dyn(0xD3E4F8, 0x262C37), dyn(0xFFFFFF, 0x4B586B, alpha: 0.75))
-        case .glass: (dyn(0xDCEBFD, 0x0D1F3D), dyn(0xC6DFFB, 0x14406B), dyn(0xFFFFFF, 0xFFFFFF, alpha: 0.12))
-        case .leather: (dyn(0xDB8547, 0x733B14), dyn(0xC8702F, 0x4A270D), dyn(0xFCE8CC, 0x944E1A))
-        case .starry: (dyn(0xE2EDFC, 0x1F3B5E), dyn(0xEFE3FA, 0x0F1C30), dyn(0xFFFFFF, 0xFFFFFF, alpha: 0.12))
-        default: nil
-        }
+private func color(_ p: LifinlyTheme.Pair) -> Color { dyn(p.light, p.dark, alpha: p.alpha) }
+
+/// Light and dark shadows of the raised themes.
+private let neuShade = (light: dyn(0xFFFFFF, 0x444953, alpha: 0.95), dark: dyn(0xA6AAB8, 0x000000, alpha: 0.6))
+private let embossShade = (light: dyn(0xFFFFFF, 0x3A3F47, alpha: 0.9), dark: dyn(0xA3B1C6, 0x000000, alpha: 0.55))
+
+/// Surface lifted by a light and a dark shadow, or pressed into the ground.
+private func raised(_ fill: Color, _ shade: (light: Color, dark: Color), sunken: Bool = false) -> AnyShapeStyle {
+    sunken
+        ? AnyShapeStyle(fill.shadow(.inner(color: shade.dark, radius: 3, x: 2, y: 2))
+            .shadow(.inner(color: shade.light, radius: 3, x: -2, y: -2)))
+        : AnyShapeStyle(fill.shadow(.drop(color: shade.dark, radius: 2.4, x: 2, y: 2))
+            .shadow(.drop(color: shade.light, radius: 2, x: -1.6, y: -1.6)))
+}
+
+/// The chosen theme, stored by id.
+struct Backdrop: RawRepresentable, Hashable, CaseIterable {
+    /// A theme's colors, built once: a new dynamic color on every draw would force redraws.
+    private struct Palette {
+        let tr: String, en: String
+        let style: LifinlyTheme.Style
+        let ground: [Color], surface: Color
+        /// Accent for text and thread, and the fill behind white text.
+        let accent: (text: Color, fill: Color)
     }
 
-    /// Calendar accent of the theme: for text and thread, and the fill behind white text.
-    var accent: (text: Color, fill: Color)? {
-        switch self {
-        case .matte: (dyn(0x2F7FE8, 0x4F9EFF), dyn(0x2F7FE8, 0x4F9EFF))
-        case .frost: (dyn(0x1E8FD5, 0x6CC4F5), dyn(0x1E8FD5, 0x6CC4F5))
-        case .glass: (dyn(0x0A7AFF, 0x5AA9FF), dyn(0x0A7AFF, 0x5AA9FF))
-        case .leather: (dyn(0x5E2206, 0xFFD3A1), dyn(0x5E2206, 0xC8501E))
-        case .starry: (dyn(0x6A5AE0, 0xB79BFF), dyn(0x6A5AE0, 0x7A5CE8))
-        default: nil
-        }
+    private static let palettes = Dictionary(uniqueKeysWithValues: LifinlyTheme.all.map { t in
+        (t.id, Palette(tr: t.tr, en: t.en, style: t.style,
+                       ground: [color(t.background), color(t.gradientEnd ?? t.background)], surface: color(t.surface),
+                       accent: (color(t.accent), color(t.fill ?? t.accent))))
+    })
+
+    /// Names saved by 1.1 versions, which had their own list.
+    private static let old = ["Gece": "night", "Okyanus": "ocean", "Mor": "lavender", "Gün batımı": "sunset",
+                              "Gül": "lavender", "Sade": "classic", "Mat": "classic", "Mat Cam": "frost",
+                              "Cam": "glass", "Deri": "leather", "Yıldızlı Gece": "starry",
+                              "emboss": "neumorph"]
+
+    static let allCases = (["night"] + LifinlyTheme.all.map(\.id).filter { $0 != "night" }).compactMap { Backdrop(rawValue: $0) }
+    static let standard = Backdrop(rawValue: "night") ?? allCases[0]
+
+    let rawValue: String
+
+    init?(rawValue: String) {
+        let id = Self.old[rawValue] ?? rawValue
+        guard Self.palettes[id] != nil else { return nil }
+        self.rawValue = id
+    }
+
+    private var palette: Palette { Self.palettes[rawValue]! }
+    var title: String { L(palette.tr, palette.en) }
+    var style: LifinlyTheme.Style { palette.style }
+    var surface: Color { palette.surface }
+    var accent: (text: Color, fill: Color) { palette.accent }
+
+    var gradient: LinearGradient {
+        LinearGradient(colors: palette.ground, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     /// Window background: the gradient plus the theme's texture.
     var ground: some View {
         Rectangle().fill(gradient).overlay {
-            if self == .leather { Rectangle().fill(Leather.ground) }
-            else if self == .starry { Stars() }
+            if style == .leather { Rectangle().fill(Leather.ground) }
+            else if rawValue == "starry" { Stars() }
         }
     }
 }
@@ -56,20 +89,19 @@ struct CardFace: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     var body: some View {
-        if let surface = theme.theme?.surface {
-            switch theme {
-            case .leather: leather(surface)
-            case .frost:
-                shape.fill(surface)
-                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                    .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.15)],
-                                                               startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            case .matte: shape.fill(surface)
-            default:
-                shape.fill(surface).overlay(shape.strokeBorder(.primary.opacity(0.12)))
-            }
-        } else {
-            shape.fill(.primary.opacity(0.055)).overlay(shape.strokeBorder(.primary.opacity(0.07)))
+        let surface = theme.surface
+        switch theme.style {
+        case .leather: leather(surface)
+        case .frost:
+            shape.fill(surface.opacity(0.75))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.15)],
+                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        case .neu: shape.fill(raised(surface, neuShade))
+        case .soft: shape.fill(raised(surface, embossShade))
+        case .solid, .tinted: shape.fill(surface)
+        case .glass, .outline: shape.fill(surface).overlay(shape.strokeBorder(.primary.opacity(0.12)))
+        case .neon: shape.fill(surface).overlay(shape.strokeBorder(theme.accent.text.opacity(0.4)))
         }
     }
 
@@ -110,8 +142,11 @@ struct ButtonFace<S: InsettableShape>: View {
     var small = false
 
     var body: some View {
-        if theme == .leather, let surface = theme.theme?.surface {
-            leather(tint ?? surface)
+        if theme.style == .leather {
+            leather(tint ?? theme.surface)
+        } else if theme.style == .neu {
+            shape.fill(raised(tint ?? theme.surface, neuShade, sunken: pressed || well))
+                .overlay(shape.fill(.primary.opacity(hover ? 0.06 : 0)))
         } else {
             shape.fill(tint ?? .primary.opacity(0.07))
                 .overlay(shape.fill(pressed ? Color.black.opacity(0.25) : .primary.opacity(hover ? 0.14 : 0)))
@@ -122,7 +157,7 @@ struct ButtonFace<S: InsettableShape>: View {
     }
 
     private func leather(_ fill: Color) -> some View {
-        let thread = tint == nil ? theme.accent?.text ?? .white : .white
+        let thread = tint == nil ? theme.accent.text : .white
         return shape.fill(fill)
             .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
             .overlay {

@@ -1,8 +1,10 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
+# The theme list shared by the Lifinly apps; without the folder next door the committed copy is built.
+[ -f ../LifinlyThemes/LifinlyThemes.swift ] && cp ../LifinlyThemes/LifinlyThemes.swift Sources/
 # Raise this for every release and tag it v<version>; the updater compares the two.
-version=${VERSION:-1.1.3}
+version=${VERSION:-1.2}
 app="build/Lifinly Fan Control.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -19,7 +21,7 @@ let helperHash = "$(shasum -a 256 "$helper" | cut -d' ' -f1)"
 let installScript = "$(base64 -i install.sh)"
 let uninstallScript = "$(base64 -i uninstall.sh)"
 S
-swiftc $flags build/Embedded.swift Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/Updater.swift Sources/Theme.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
+swiftc $flags build/Embedded.swift Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/Updater.swift Sources/LifinlyThemes.swift Sources/Theme.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
 cp uninstall.sh "$app/Contents/Resources/"
 
 set_dir=build/Fanim.iconset
