@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 # Raise this for every release and tag it v<version>; the updater compares the two.
-version=${VERSION:-1.1.2}
+version=${VERSION:-1.1.3}
 app="build/Lifinly Fan Control.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
