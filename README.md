@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="Fan Control icon"></p>
+<p align="center"><img src="docs/icon.png" width="128" alt="Lifinly Fan Control icon"></p>
 
-<h1 align="center">Fan Control</h1>
+<h1 align="center">Lifinly Fan Control</h1>
 
 <p align="center">Take control of your Mac's fans from the menu bar.<br>Native SwiftUI, built for Apple Silicon.</p>
 
@@ -51,8 +51,8 @@ Click it for the compact panel:
 Requires an Apple Silicon Mac with fans, running macOS 15 or later.
 
 1. Download `Fan-Control.zip` from [Releases](../../releases) and unzip it.
-2. Move `Fan Control.app` to your Applications folder.
-3. The app is not notarized by Apple. If macOS blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**.
+2. Move `Lifinly Fan Control.app` to your Applications folder.
+3. Open the app. It is signed with a Developer ID and notarized by Apple.
 
 ## Why does it ask for an admin password?
 
@@ -70,7 +70,7 @@ With the Xcode command line tools installed:
 sh build.sh
 ```
 
-The app is written to `build/Fan Control.app`.
+The app is written to `build/Lifinly Fan Control.app`.
 
 ## Disclaimer
 

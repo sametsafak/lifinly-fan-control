@@ -341,24 +341,24 @@ final class Model: ObservableObject {
     }
 
     func installHelper() {
-        if runAsAdmin("install", "\(getuid())") { helperRemoved = false }
+        let helper = (Bundle.main.resourcePath ?? "") + "/fanim-helper"
+        if runAsAdmin(installScript, ["\(getuid())", helper, helperHash]) { helperRemoved = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tick() }
     }
 
     /// The helper returns the fans to macOS when it stops.
     func uninstallHelper() {
-        guard runAsAdmin("uninstall") else { return }
+        guard runAsAdmin(uninstallScript) else { return }
         helperRemoved = true
         sentManual = false
         active = nil
         tick()
     }
 
-    /// Runs the bundled script through macOS's own admin password prompt.
-    private func runAsAdmin(_ name: String, _ argument: String = "") -> Bool {
-        guard let script = Bundle.main.path(forResource: name, ofType: "sh") else { return false }
-        let quoted = "'" + script.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let command = "/bin/sh \(quoted) \(argument)"
+    /// Runs a built-in script through macOS's own admin password prompt.
+    private func runAsAdmin(_ script: String, _ arguments: [String] = []) -> Bool {
+        let quoted = arguments.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let command = "echo \(script) | base64 -D | /bin/sh -s -- \(quoted.joined(separator: " "))"
             .replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         var error: NSDictionary?
         NSAppleScript(source: "do shell script \"\(command)\" with administrator privileges")?.executeAndReturnError(&error)

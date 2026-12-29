@@ -1,13 +1,24 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
-app="build/Fan Control.app"
+app="build/Lifinly Fan Control.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 flags="-O -swift-version 5 -target arm64-apple-macos15.0 -parse-as-library"
-swiftc $flags Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
-swiftc $flags Sources/SMC.swift Sources/Socket.swift Sources/Helper.swift -o "$app/Contents/Resources/fanim-helper"
-cp install.sh uninstall.sh "$app/Contents/Resources/"
+helper="$app/Contents/Resources/fanim-helper"
+swiftc $flags Sources/SMC.swift Sources/Socket.swift Sources/Helper.swift -o "$helper"
+# Developer ID if there is one (needed for notarization), ad-hoc otherwise.
+id=$(security find-identity -v -p codesigning | awk '/Developer ID Application/{print $2; exit}')
+sign() { if [ -n "$id" ]; then codesign --force --options runtime --timestamp -s "$id" "$1"; else codesign --force -s - "$1"; fi; }
+sign "$helper"
+# Everything that runs as root is compiled into the app.
+cat > build/Embedded.swift <<S
+let helperHash = "$(shasum -a 256 "$helper" | cut -d' ' -f1)"
+let installScript = "$(base64 -i install.sh)"
+let uninstallScript = "$(base64 -i uninstall.sh)"
+S
+swiftc $flags build/Embedded.swift Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/Theme.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
+cp uninstall.sh "$app/Contents/Resources/"
 
 set_dir=build/Fanim.iconset
 mkdir -p "$set_dir"
@@ -26,7 +37,7 @@ cat > "$app/Contents/Info.plist" <<P
   <key>CFBundleIdentifier</key><string>local.fanim</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>tr</string></array>
-  <key>CFBundleName</key><string>Fan Control</string>
+  <key>CFBundleName</key><string>Lifinly Fan Control</string>
   <key>CFBundleIconFile</key><string>Fanim</string>
   <key>CFBundleExecutable</key><string>Fanim</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -35,4 +46,4 @@ cat > "$app/Contents/Info.plist" <<P
   <key>LSUIElement</key><true/>
 </dict></plist>
 P
-codesign --force --deep -s - "$app"
+sign "$app"

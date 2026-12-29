@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let host = NSHostingController(rootView: MainView(model: model))
             host.sizingOptions = [] // the window decides the size
             let w = NSWindow(contentViewController: host)
-            w.title = "Fan Control"
+            w.title = "Lifinly Fan Control"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
@@ -179,13 +179,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
         let closed = window
         closed?.saveFrame(usingName: "main2")
         closed?.setFrameAutosaveName("")
         window = nil
         model.watched = popover.isShown
         DispatchQueue.main.async {
+            // Leaving the Dock while still the active app makes the menu bar jump, so hand focus back first.
+            NSApp.hide(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                if self.window == nil { NSApp.setActivationPolicy(.accessory) }
+            }
             closed?.contentViewController = nil
             self.releaseMemory()
         }

@@ -45,6 +45,7 @@ private let brand = LinearGradient(colors: [Color(red: 0.2, green: 0.75, blue: 0
 /// Window background, chosen in Settings.
 enum Backdrop: String, CaseIterable {
     case night = "Gece", ocean = "Okyanus", aurora = "Mor", sunset = "Gün batımı", rose = "Gül", plain = "Sade"
+    case matte = "Mat", frost = "Mat Cam", glass = "Cam", leather = "Deri", starry = "Yıldızlı Gece"
 
     var title: String {
         switch self {
@@ -54,6 +55,11 @@ enum Backdrop: String, CaseIterable {
         case .sunset: L("Gün batımı", "Sunset")
         case .rose: L("Gül", "Rose")
         case .plain: L("Sade", "Plain")
+        case .matte: L("Mat", "Matte")
+        case .frost: L("Mat Cam", "Frosted glass")
+        case .glass: L("Cam", "Glass")
+        case .leather: L("Deri", "Leather")
+        case .starry: L("Yıldızlı Gece", "Starry night")
         }
     }
 
@@ -67,13 +73,16 @@ enum Backdrop: String, CaseIterable {
         case .aurora: [c(0x8B5CF6), c(0x4338CA), c(0x0F1B4D)]
         case .sunset: [c(0xF59E0B), c(0xDB2777), c(0x4C1D95)]
         case .rose: [c(0xF472B6), c(0x7C3AED), c(0x1E1B4B)]
-        case .plain: []
+        case .plain, .matte, .frost, .glass, .leather, .starry: []
         }
     }
 
     /// Translucent so text stays readable in light and dark mode.
     var gradient: LinearGradient {
-        LinearGradient(colors: colors.isEmpty ? [.clear] : colors.map { $0.opacity(0.38) },
+        if let theme {
+            return LinearGradient(colors: [theme.top, theme.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        return LinearGradient(colors: colors.isEmpty ? [.clear] : colors.map { $0.opacity(0.38) },
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
@@ -117,12 +126,12 @@ struct FlowGrid: Layout {
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
+    @AppStorage("backdrop") private var backdrop = Backdrop.night
     var body: some View {
         VStack(alignment: .leading, spacing: 10) { content }
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.07)))
+            .background(CardFace(theme: backdrop))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -517,7 +526,7 @@ struct MainView: View {
         }
         .id(model.language) // redraw all text when the language changes
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backdrop.gradient)
+        .background(backdrop.ground)
         .ignoresSafeArea()
         .fontDesign(.rounded)
     }
@@ -539,7 +548,7 @@ struct MainView: View {
             Button { page = .status } label: {
                 HStack(spacing: 8) {
                     SpinningLogo(rpm: model.averageRPM, size: 40)
-                    if !compact { Text("Fan Control").font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1).fixedSize() }
+                    if !compact { Text("Lifinly\nFan Control").font(.system(size: 16, weight: .bold, design: .rounded)).lineLimit(2).fixedSize() }
                 }
                 .contentShape(Rectangle())
             }
@@ -588,7 +597,7 @@ struct Onboarding: View {
             Rectangle().fill(.ultraThinMaterial)
             VStack(spacing: 16) {
                 Image(nsImage: appIcon).resizable().frame(width: 110, height: 110)
-                Text(L("Fan Control'e hoş geldin", "Welcome to Fan Control")).font(.system(size: 26, weight: .bold, design: .rounded))
+                Text(L("Lifinly Fan Control'e hoş geldin", "Welcome to Lifinly Fan Control")).font(.system(size: 26, weight: .bold, design: .rounded))
                 Text(L("Fanları yönetebilmem için küçük bir yardımcıyı bir kez kurman gerekiyor.", "To control the fans, you need to install a small helper once."))
                     .multilineTextAlignment(.center)
                 VStack(alignment: .leading, spacing: 10) {
@@ -734,7 +743,7 @@ struct PanelView: View {
                 headline(L("İşlemci", "CPU"), "\(Int(model.temp))°", mood(model.temp), heat(model.temp))
                 Button(action: open) { SpinningLogo(rpm: model.averageRPM).contentShape(Circle()) }
                     .buttonStyle(.plain)
-                    .help(L("Fan Control'ü aç", "Open Fan Control"))
+                    .help(L("Lifinly Fan Control'ü aç", "Open Lifinly Fan Control"))
                     .frame(maxWidth: .infinity)
                 headline(L("Fan gücü", "Fan power"), pct(model.fanPercent), L("Ortalama", "Average"), .blue)
             }
@@ -764,7 +773,7 @@ struct PanelView: View {
 
             Divider()
             HStack {
-                Button(L("Fan Control'ü aç", "Open Fan Control"), action: open).buttonStyle(PillButton())
+                Button(L("Lifinly Fan Control'ü aç", "Open Lifinly Fan Control"), action: open).buttonStyle(PillButton())
                 Spacer()
                 Button(L("Çıkış", "Quit")) { NSApp.terminate(nil) }.buttonStyle(PillButton(filled: false))
             }
@@ -1916,7 +1925,7 @@ struct SettingsView: View {
 
     var body: some View {
         Card {
-            row("power", L("Mac açılınca Fan Control de açılsın", "Open Fan Control at login")) {
+            row("power", L("Mac açılınca Lifinly Fan Control de açılsın", "Open Lifinly Fan Control at login")) {
                 Toggle("", isOn: Binding(get: { model.loginItem }, set: { model.setLoginItem($0) })).toggleStyle(.switch).labelsHidden()
             }
             Divider()
@@ -2012,8 +2021,20 @@ struct SettingsView: View {
             Button(L("Kaldır", "Remove"), role: .destructive) { model.uninstallHelper() }
             Button(L("Vazgeç", "Cancel"), role: .cancel) {}
         } message: {
-            Text(L("Yardımcı kaldırılırsa Fan Control fanları yönetemez; presetler çalışmaz ve fanlar macOS'a kalır. Sıcaklıklar görünmeye devam eder. İstediğin zaman yeniden kurabilirsin.",
-                   "Without the helper, Fan Control can’t control the fans: presets stop working and macOS manages the fans. Temperatures are still shown. You can reinstall it any time."))
+            Text(L("Yardımcı kaldırılırsa Lifinly Fan Control fanları yönetemez; presetler çalışmaz ve fanlar macOS'a kalır. Sıcaklıklar görünmeye devam eder. İstediğin zaman yeniden kurabilirsin.",
+                   "Without the helper, Lifinly Fan Control can’t control the fans: presets stop working and macOS manages the fans. Temperatures are still shown. You can reinstall it any time."))
+        }
+        about
+    }
+
+    /// Website and the other Lifinly apps.
+    private var about: some View {
+        let site = URL(string: L("https://lifinly.com/tr/", "https://lifinly.com/"))!
+        return Card {
+            row("info.circle", L("Hakkında", "About")) { Link("lifinly.com", destination: site) }
+            Divider()
+            row("calendar", "Lifinly Calendar") { Link(L("İncele", "View"), destination: site) }
+            row("keyboard", "Lifinly Keys") { Link(L("İncele", "View"), destination: site) }
         }
     }
 
