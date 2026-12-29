@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 # The theme list shared by the Lifinly apps; without the folder next door the committed copy is built.
 [ -f ../LifinlyThemes/LifinlyThemes.swift ] && cp ../LifinlyThemes/LifinlyThemes.swift Sources/
 # Raise this for every release and tag it v<version>; the updater compares the two.
-version=${VERSION:-1.2}
+version=${VERSION:-1.2.1}
 app="build/Lifinly Fan Control.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
