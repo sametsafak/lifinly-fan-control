@@ -35,31 +35,37 @@ struct Backdrop: RawRepresentable, Hashable, CaseIterable {
     private struct Palette {
         let tr: String, en: String
         let style: LifinlyTheme.Style
-        let top: Color, bottom: Color, surface: Color
+        let ground: [Color], surface: Color
         /// Accent for text and thread, and the fill behind white text.
         let accent: (text: Color, fill: Color)
     }
 
+    /// Fan Control's first background, on trial outside the shared list: translucent blues over the window color.
+    private static let night = Palette(
+        tr: "Gece", en: "Night", style: .outline,
+        ground: [0x3B5BDB, 0x22306E, 0x0B1026].map { dyn($0, $0, alpha: 0.38) },
+        surface: .primary.opacity(0.055), accent: (dyn(0x3B5BDB, 0x8EA5FF), dyn(0x3B5BDB, 0x4C6EF5)))
+
     private static let palettes = Dictionary(uniqueKeysWithValues: LifinlyTheme.all.map { t in
-        (t.id, Palette(tr: t.tr, en: t.en, style: t.style, top: color(t.background),
-                       bottom: color(t.gradientEnd ?? t.background), surface: color(t.surface),
+        (t.id, Palette(tr: t.tr, en: t.en, style: t.style,
+                       ground: [color(t.background), color(t.gradientEnd ?? t.background)], surface: color(t.surface),
                        accent: (color(t.accent), color(t.fill ?? t.accent))))
-    })
+    }).merging(["night": night]) { shared, _ in shared }
 
     /// Names saved by 1.1 versions, which had their own list.
-    private static let old = ["Gece": "midnight", "Okyanus": "ocean", "Mor": "lavender", "Gün batımı": "sunset",
+    private static let old = ["Gece": "night", "Okyanus": "ocean", "Mor": "lavender", "Gün batımı": "sunset",
                               "Gül": "lavender", "Sade": "classic", "Mat": "classic", "Mat Cam": "frost",
                               "Cam": "glass", "Deri": "leather", "Yıldızlı Gece": "starry",
                               "emboss": "neumorph"]
 
-    static let allCases = LifinlyTheme.all.compactMap { Backdrop(rawValue: $0.id) }
-    static let standard = Backdrop(rawValue: "midnight") ?? allCases[0]
+    static let allCases = (["night"] + LifinlyTheme.all.map(\.id)).compactMap { Backdrop(rawValue: $0) }
+    static let standard = allCases[0]
 
     let rawValue: String
 
     init?(rawValue: String) {
         let id = Self.old[rawValue] ?? rawValue
-        guard LifinlyTheme.all.contains(where: { $0.id == id }) else { return nil }
+        guard Self.palettes[id] != nil else { return nil }
         self.rawValue = id
     }
 
@@ -70,7 +76,7 @@ struct Backdrop: RawRepresentable, Hashable, CaseIterable {
     var accent: (text: Color, fill: Color) { palette.accent }
 
     var gradient: LinearGradient {
-        LinearGradient(colors: [palette.top, palette.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: palette.ground, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     /// Window background: the gradient plus the theme's texture.

@@ -2033,7 +2033,9 @@ struct SettingsView: View {
             FlowGrid(minWidth: 64, maxColumns: 7) {
                 ForEach(Backdrop.allCases, id: \.self) { b in
                     Button { backdrop = b } label: {
-                        RoundedRectangle(cornerRadius: 10).fill(b.gradient)
+                        RoundedRectangle(cornerRadius: 10).fill(.background)
+                            .overlay(RoundedRectangle(cornerRadius: 10).fill(b.gradient))
+                            .overlay(RoundedRectangle(cornerRadius: 10).fill(b.gradient))
                             .overlay(alignment: .bottomTrailing) {
                                 Circle().fill(b.accent.fill).frame(width: 12, height: 12).padding(6)
                             }
