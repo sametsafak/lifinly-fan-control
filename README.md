@@ -23,6 +23,7 @@
 - **Menu bar**: live temperature, load and fan power, fully configurable
 - **Sensors**: a map of your Mac showing where the heat is
 - **History**: temperature and fan charts, plus the apps using the most CPU and GPU
+- **Themes**: the 14 themes shared with Lifinly Calendar
 - **Languages**: English and Turkish
 - **Updates**: automatic in the background (optional), or check by hand in Settings
 
