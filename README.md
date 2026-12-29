@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="../../releases/latest/download/Fan-Control.zip"><b>Download</b></a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#build-from-source">Build from source</a>
+  <a href="#install">Install</a> ·
+  <a href="#for-developers-build-from-source">For developers</a>
 </p>
 
 <p align="center">
@@ -46,9 +46,9 @@ Click it for the compact panel:
 
 <p align="center"><img src="docs/settings.png" width="700" alt="Settings page"></p>
 
-## Installation
+## Install
 
-Requires an Apple Silicon Mac with fans, running macOS 15 or later.
+Just want to use the app? This is all you need. Requires an Apple Silicon Mac with fans, running macOS 15 or later.
 
 1. [Download Fan-Control.zip](../../releases/latest/download/Fan-Control.zip) and unzip it.
 2. Move `Lifinly Fan Control.app` to your Applications folder.
@@ -69,7 +69,10 @@ Already deleted the app? Remove the leftover helper by pasting this into Termina
 sudo sh -c 'launchctl bootout system/local.fanim.helper; rm -f /Library/LaunchDaemons/local.fanim.helper.plist /Library/PrivilegedHelperTools/local.fanim.helper /var/run/fanim.sock'
 ```
 
-## Build from source
+## For developers: build from source
+
+> [!NOTE]
+> You do **not** need this to use the app. [Download it](#install) instead. These steps are only for working on the code.
 
 With the Xcode command line tools installed:
 
