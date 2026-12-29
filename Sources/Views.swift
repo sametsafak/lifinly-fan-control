@@ -422,6 +422,8 @@ private final class SpinNSView: NSView {
             turn.duration = 360 / speed
             turn.repeatCount = .infinity
             turn.isRemovedOnCompletion = false
+            // Every frame costs WindowServer time; 30 a second is enough for a small fan.
+            turn.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
             spinner.add(turn, forKey: "spin")
         }
         CATransaction.commit()
@@ -828,7 +830,9 @@ struct PanelView: View {
                 Spacer()
                 Text(pct(total)).font(.system(.callout, design: .rounded, weight: .bold)).monospacedDigit()
             }
-            ProgressView(value: min(max(total, 0), 100), total: 100).controlSize(.mini).tint(.blue)
+            // Plain shapes: ProgressView animates every change, which costs GPU time.
+            Capsule().fill(.primary.opacity(0.1)).frame(height: 4)
+                .overlay { Capsule().fill(.blue).scaleEffect(x: min(max(total, 0), 100) / 100, anchor: .leading) }
             // Always 3 rows so the panel doesn't jump while the list fills.
             ForEach(0..<3, id: \.self) { i in
                 HStack(spacing: 4) {
@@ -1918,6 +1922,7 @@ struct Sparkline: Shape {
 
 struct SettingsView: View {
     @ObservedObject var model: Model
+    @ObservedObject private var updater = Updater.shared
     @AppStorage("showOnLaunch") private var showOnLaunch = false
     @State private var removing = false
     @State private var disabling = false
@@ -1938,6 +1943,22 @@ struct SettingsView: View {
                     ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize()
+            }
+        }
+        Card {
+            row("arrow.triangle.2.circlepath", L("Otomatik güncelle", "Update automatically")) {
+                Toggle("", isOn: $updater.automatic).toggleStyle(.switch).labelsHidden()
+            }
+            Divider()
+            row("shippingbox", L("Sürüm \(updater.version)", "Version \(updater.version)"), stacks: true) {
+                Text(updateStatus).foregroundStyle(.secondary)
+                if updater.latest != nil {
+                    Button(L("Güncelle", "Update")) { Task { await updater.install() } }.buttonStyle(PillButton())
+                        .disabled(updater.status == .installing)
+                } else {
+                    Button(L("Şimdi denetle", "Check now")) { Task { await updater.check() } }.buttonStyle(PillButton())
+                        .disabled(updater.status == .checking)
+                }
             }
         }
         Card {
@@ -2025,6 +2046,17 @@ struct SettingsView: View {
                    "Without the helper, Lifinly Fan Control can’t control the fans: presets stop working and macOS manages the fans. Temperatures are still shown. You can reinstall it any time."))
         }
         about
+    }
+
+    private var updateStatus: String {
+        switch updater.status {
+        case .idle: ""
+        case .checking: L("Denetleniyor…", "Checking…")
+        case .current: L("Güncel", "Up to date")
+        case .available: L("Yeni sürüm: \(updater.latest ?? "")", "New version: \(updater.latest ?? "")")
+        case .installing: L("Güncelleniyor…", "Updating…")
+        case .failed: L("Güncellenemedi", "Update failed")
+        }
     }
 
     /// Website and the other Lifinly apps.

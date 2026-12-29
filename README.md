@@ -24,6 +24,7 @@
 - **Sensors**: a map of your Mac showing where the heat is
 - **History**: temperature and fan charts, plus the apps using the most CPU and GPU
 - **Languages**: English and Turkish
+- **Updates**: automatic in the background (optional), or check by hand in Settings
 
 ## Menu bar
 

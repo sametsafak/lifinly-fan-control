@@ -10,13 +10,107 @@ struct FanControlApp: App {
     }
 }
 
+/// The menu bar panel. A borderless panel can't become key by default, which Esc and the chart hover need.
+private final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// Holds the panel's shadow as a fixed picture, in a window behind the panel. macOS re-blurs the shadow of
+/// a see-through window on every frame drawn in or under it; that, not the spinning fans, was the GPU cost.
+private final class ShadowWindow: NSPanel {
+    init(radius: CGFloat) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        contentView = ShadowView(radius: radius)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+    }
+
+    func surround(_ frame: NSRect) {
+        let m = ShadowView.margin
+        let around = NSRect(x: frame.minX - m, y: frame.minY - m - ShadowView.drop, width: frame.width + 2 * m, height: frame.height + 2 * m)
+        if self.frame != around { setFrame(around, display: true) }
+    }
+}
+
+/// Matches the macOS window shadow: a soft blur, slightly lower than the window, and a thin dark rim.
+private final class ShadowView: NSView {
+    static let margin: CGFloat = 24, drop: CGFloat = 4
+    /// With its shadow, macOS also draws a faint light line inside the edge of dark windows.
+    static let highlight = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.1) : .clear }
+    private let radius: CGFloat
+
+    init(radius: CGFloat) {
+        self.radius = radius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        let scale = window?.backingScaleFactor ?? 2
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        layer?.contents = picture(dark: dark, scale: scale)
+        layer?.contentsScale = scale
+        // Only the middle stretches, so one small picture fits any panel size.
+        layer?.contentsCenter = CGRect(x: 0.5, y: 0.5, width: 0.001, height: 0.001)
+    }
+
+    private func picture(dark: Bool, scale: CGFloat) -> CGImage? {
+        let m = Self.margin, side: CGFloat = 120
+        let pixels = Int((side + 2 * m) * scale)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let c = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.scaleBy(x: scale, y: scale)
+        // The picture sits `drop` lower than the panel, so the blur is centered and the rim is moved up.
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: CGRect(x: m, y: m, width: side, height: side)).cgPath
+        // Shadow offset and blur are in pixels. The shape itself is drawn outside the picture.
+        let away = side + 4 * m
+        c.saveGState()
+        c.setShadow(offset: CGSize(width: away * scale, height: 0), blur: 17 * scale, color: CGColor(gray: 0, alpha: dark ? 0.3 : 0.24))
+        c.translateBy(x: -away, y: 0)
+        c.addPath(shape)
+        c.setFillColor(CGColor(gray: 0, alpha: 1))
+        c.fillPath()
+        c.restoreGState()
+        c.translateBy(x: 0, y: Self.drop)
+        for (width, alpha) in dark ? [(2.0, 0.17), (1, 0.82)] : [(2.0, 0.115), (1, 0.18)] {
+            c.addPath(shape)
+            c.setLineWidth(width)
+            c.setStrokeColor(CGColor(gray: 0, alpha: alpha))
+            c.strokePath()
+        }
+        return c.makeImage()
+    }
+}
+
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
     private var window: NSWindow?
     private var statusItem: NSStatusItem!
-    private let popover = NSPopover()
-    private var outsideClicks: Any?
+    private var panel: NSPanel?
+    private var shadow: ShadowWindow?
+    private var monitors: [Any] = []
     private var updates: AnyCancellable?
     private var drawn = ""
     private var shown: [Metric: Double] = [:]
@@ -32,6 +126,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if !model.helperOK || CommandLine.arguments.contains("--show") || CommandLine.arguments.contains("--onboarding") || UserDefaults.standard.bool(forKey: "showOnLaunch") {
             showWindow()
         }
+        Updater.shared.canRestart = { [weak self] in
+            guard let self else { return false }
+            return !model.watched && model.drafts.isEmpty
+        }
+        Updater.shared.start()
     }
 
     /// MenuBarExtra adds wide padding; NSStatusItem lets the width match the image.
@@ -39,8 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
-        popover.behavior = .transient
-        popover.delegate = self
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let other = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier != getpid()
+            MainActor.assumeIsolated { if other { self?.closePanel() } }
+        }
         updates = model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in self?.updateStatusItem() }
         model.onMeasure = { [weak self] in self?.updateStatusItem() }
         updateStatusItem()
@@ -104,23 +206,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if statusItem.button?.toolTip != tip { statusItem.button?.toolTip = tip }
     }
 
+    /// A flat panel instead of NSPopover: the popover's glass made WindowServer re-blur
+    /// the whole panel on every frame of the spinning fans.
     @objc private func togglePanel() {
-        guard let button = statusItem.button else { return }
-        if popover.isShown { return popover.performClose(nil) }
+        if panel != nil { return closePanel() }
         // The panel exists only while open, so it costs no CPU or memory when closed.
-        let host = NSHostingController(rootView: PanelView(model: model) { [weak self] in
-            self?.popover.performClose(nil)
+        let radius: CGFloat = 14
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let content = PanelView(model: model) { [weak self] in
+            self?.closePanel()
             self?.showWindow()
-        })
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
-        model.watched = true
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
-        // .transient misses outside clicks while the app is inactive, so we watch them separately.
-        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            self?.popover.performClose(nil)
         }
+        .background(Color(nsColor: .windowBackgroundColor), in: shape)
+        .overlay(shape.strokeBorder(.primary.opacity(0.15)))
+        .overlay(shape.strokeBorder(Color(nsColor: ShadowView.highlight)).allowsHitTesting(false))
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = .preferredContentSize
+        let new = MenuPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        new.contentViewController = host
+        new.isOpaque = false // only for the rounded corners
+        new.backgroundColor = .clear
+        new.hasShadow = false // see ShadowWindow
+        new.level = .popUpMenu
+        new.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        new.hidesOnDeactivate = false
+        new.isReleasedWhenClosed = false
+        new.delegate = self
+        new.setContentSize(host.view.fittingSize)
+        panel = new
+        let shade = ShadowWindow(radius: radius)
+        shade.level = new.level
+        shade.collectionBehavior = new.collectionBehavior
+        shadow = shade
+        placePanel()
+        new.addChildWindow(shade, ordered: .below)
+        model.watched = true
+        new.makeKeyAndOrderFront(nil)
+        watchOutsideClicks()
+    }
+
+    /// Centered under the menu bar icon, kept on screen.
+    private func placePanel() {
+        guard let panel, let icon = statusItem.button?.window else { return }
+        let screen = (icon.screen ?? NSScreen.main)?.visibleFrame ?? icon.frame
+        let x = min(max(icon.frame.midX - panel.frame.width / 2, screen.minX + 8), screen.maxX - panel.frame.width - 8)
+        let origin = NSPoint(x: x, y: icon.frame.minY - 4 - panel.frame.height)
+        if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+        shadow?.surround(panel.frame)
+    }
+
+    /// The content can grow (warnings, buttons); keep the top edge under the menu bar.
+    func windowDidResize(_ notification: Notification) {
+        if notification.object as? NSWindow === panel { placePanel() }
+    }
+
+    private func closePanel() {
+        guard let panel else { return }
+        self.panel = nil
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors = []
+        if let shadow {
+            panel.removeChildWindow(shadow)
+            shadow.orderOut(nil)
+        }
+        shadow = nil
+        panel.orderOut(nil)
+        panel.contentViewController = nil
+        model.watched = windowVisible
+        releaseMemory()
+    }
+
+    /// Closes the panel on a click outside it or on Esc. Clicks on the menu bar icon are left to togglePanel.
+    private func watchOutsideClicks() {
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Recent macOS delivers menu bar clicks through another process, so the global monitor sees our icon too.
+        let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
+            guard let self, !(statusItem.button?.window?.frame.contains(NSEvent.mouseLocation) ?? false) else { return }
+            closePanel()
+        }
+        let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyDown {
+                if event.keyCode != 53 { return event } // Esc
+                closePanel()
+                return nil
+            }
+            // Only our main window closes it; menus and tooltips opened from the panel don't.
+            if event.window != nil, event.window === window { closePanel() }
+            return event
+        }
+        monitors = [global, local].compactMap { $0 }
     }
 
     /// Reopening the app from Finder shows the main window.
@@ -163,27 +338,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        popover.contentViewController = nil
-        if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
-        outsideClicks = nil
-        model.watched = windowVisible
-        releaseMemory()
-    }
-
     /// A minimized or fully covered window counts as not visible.
     private var windowVisible: Bool { window?.occlusionState.contains(.visible) ?? false }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        model.watched = popover.isShown || windowVisible
+        model.watched = panel != nil || windowVisible
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
         let closed = window
         closed?.saveFrame(usingName: "main2")
         closed?.setFrameAutosaveName("")
         window = nil
-        model.watched = popover.isShown
+        model.watched = panel != nil
         DispatchQueue.main.async {
             // Leaving the Dock while still the active app makes the menu bar jump, so hand focus back first.
             NSApp.hide(nil)

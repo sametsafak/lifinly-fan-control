@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
+# Raise this for every release and tag it v<version>; the updater compares the two.
+version=${VERSION:-1.1}
 app="build/Lifinly Fan Control.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -17,7 +19,7 @@ let helperHash = "$(shasum -a 256 "$helper" | cut -d' ' -f1)"
 let installScript = "$(base64 -i install.sh)"
 let uninstallScript = "$(base64 -i uninstall.sh)"
 S
-swiftc $flags build/Embedded.swift Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/Theme.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
+swiftc $flags build/Embedded.swift Sources/SMC.swift Sources/Socket.swift Sources/L10n.swift Sources/Usage.swift Sources/Model.swift Sources/Updater.swift Sources/Theme.swift Sources/App.swift Sources/Views.swift -o "$app/Contents/MacOS/Fanim"
 cp uninstall.sh "$app/Contents/Resources/"
 
 set_dir=build/Fanim.iconset
@@ -41,7 +43,7 @@ cat > "$app/Contents/Info.plist" <<P
   <key>CFBundleIconFile</key><string>Fanim</string>
   <key>CFBundleExecutable</key><string>Fanim</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
 </dict></plist>
