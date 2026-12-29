@@ -40,7 +40,8 @@ extension Backdrop {
 /// Card background in the chosen theme.
 struct CardFace: View {
     let theme: Backdrop
-    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    var radius: CGFloat = 18
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     var body: some View {
         if let surface = theme.theme?.surface {

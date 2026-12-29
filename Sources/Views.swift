@@ -724,6 +724,7 @@ struct ThrottleWarning: View {
 struct PanelView: View {
     @ObservedObject var model: Model
     let open: () -> Void
+    @AppStorage("backdrop") private var backdrop = Backdrop.night
 
     private var samples: [Sample] {
         let start = Date().addingTimeInterval(-300)
@@ -783,6 +784,8 @@ struct PanelView: View {
         .id(model.language)
         .padding(14)
         .frame(width: 336)
+        // Same corner radius as the panel in App.swift.
+        .background(backdrop.ground.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
         .fontDesign(.rounded)
     }
 
@@ -793,7 +796,6 @@ struct PanelView: View {
         let lines = [layout.top, layout.bottom].filter { $0 != .none }
         let values = Dictionary(layout.all.map { ($0, model.value($0)) }, uniquingKeysWith: { a, _ in a })
         let image = menuImage(layout, values)
-        let box = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return HStack(spacing: 10) {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(Array(bars.enumerated()), id: \.offset) { i, m in
@@ -817,13 +819,11 @@ struct PanelView: View {
         }
         .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         .padding(8)
-        .background(.primary.opacity(0.04), in: box)
-        .overlay(box.strokeBorder(.primary.opacity(0.14)))
+        .background(CardFace(theme: backdrop, radius: 12))
     }
 
     /// Same style as the temperature and fan boxes above.
     private func usageBox(_ title: String, _ total: Double, _ apps: [AppUsage]) -> some View {
-        let box = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.caption).foregroundStyle(.secondary)
@@ -845,12 +845,10 @@ struct PanelView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .background(.primary.opacity(0.04), in: box)
-        .overlay(box.strokeBorder(.primary.opacity(0.14)))
+        .background(CardFace(theme: backdrop, radius: 12))
     }
 
     private func headline(_ title: String, _ value: String, _ note: String, _ color: Color) -> some View {
-        let box = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(spacing: 0) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 0) {
@@ -863,8 +861,7 @@ struct PanelView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
-        .background(.primary.opacity(0.04), in: box)
-        .overlay(box.strokeBorder(.primary.opacity(0.14)))
+        .background(CardFace(theme: backdrop, radius: 12))
     }
 
     private func dial(_ title: String, _ value: String, _ icon: String, _ level: Double, _ color: Color, fan: Bool = false, rpm: Int = 0) -> some View {
