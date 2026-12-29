@@ -19,6 +19,9 @@ final class Updater: ObservableObject {
     }
     /// False while the user is looking at the app, so it isn't restarted under them.
     var canRestart: () -> Bool = { true }
+    /// Shows the bubble under the menu bar icon: a waiting update, or one just installed.
+    var announce: (_ updated: Bool) -> Void = { _ in }
+    private var announced: String?
 
     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     private let release = URL(string: "https://api.github.com/repos/sametsafak/lifinly-fan-control/releases/latest")!
@@ -28,8 +31,11 @@ final class Updater: ObservableObject {
     private var timer: Timer?
 
     func start() {
+        // Before the first check, which sets lastCheck.
+        let updated = isUpdated()
         ask()
-        // Checks every 6 hours; a found update waits here until a restart wouldn't interrupt anything.
+        if updated { announce(true) }
+        // Checks every 6 hours; a found update waits until a restart wouldn't interrupt anything.
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.automatic else { return }
@@ -39,6 +45,23 @@ final class Updater: ObservableObject {
         }
         timer?.tolerance = 60
         if automatic { Task { await check() } }
+    }
+
+    /// The window or panel was closed: install a waiting update right away.
+    func closed() {
+        Task {
+            // The panel closes just before the window opens from it.
+            try? await Task.sleep(for: .seconds(1))
+            if automatic, status == .available, canRestart() { await install() }
+        }
+    }
+
+    /// True on the first launch of a newer version.
+    private func isUpdated() -> Bool {
+        // 1.1.3 didn't remember its version, but it did save the last check time.
+        let previous = UserDefaults.standard.string(forKey: "lastVersion") ?? (lastCheck == nil ? nil : "0")
+        UserDefaults.standard.set(version, forKey: "lastVersion")
+        return previous.map { version.compare($0, options: .numeric) == .orderedDescending } ?? false
     }
 
     /// Asked once; automatic is the default answer.
@@ -77,13 +100,15 @@ final class Updater: ObservableObject {
             download = asset.browser_download_url
             status = .available
             if automatic, canRestart() { await install() }
+            else if announced != tag { announced = tag; announce(false) }
         } catch {
             status = .failed
         }
     }
 
     /// Downloads, verifies, swaps the app bundle and relaunches.
-    func install() async {
+    /// `manual`: the user pressed the button, so restart even though they're looking at the app.
+    func install(manual: Bool = false) async {
         guard let download, status != .installing else { return }
         let app = Bundle.main.bundleURL
         let fm = FileManager.default
@@ -103,7 +128,7 @@ final class Updater: ObservableObject {
                   let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist")),
                   let v = info["CFBundleShortVersionString"] as? String, isNewer(v) else { throw CocoaError(.fileReadCorruptFile) }
             // The user may have opened the window while it was downloading.
-            if automatic, !canRestart() { status = .available; return }
+            if !manual, automatic, !canRestart() { status = .available; return }
             _ = try fm.replaceItemAt(app, withItemAt: new)
             relaunch(app)
         } catch {

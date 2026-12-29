@@ -28,6 +28,18 @@ extension Backdrop {
         }
     }
 
+    /// Calendar accent of the theme: for text and thread, and the fill behind white text.
+    var accent: (text: Color, fill: Color)? {
+        switch self {
+        case .matte: (dyn(0x2F7FE8, 0x4F9EFF), dyn(0x2F7FE8, 0x4F9EFF))
+        case .frost: (dyn(0x1E8FD5, 0x6CC4F5), dyn(0x1E8FD5, 0x6CC4F5))
+        case .glass: (dyn(0x0A7AFF, 0x5AA9FF), dyn(0x0A7AFF, 0x5AA9FF))
+        case .leather: (dyn(0x5E2206, 0xFFD3A1), dyn(0x5E2206, 0xC8501E))
+        case .starry: (dyn(0x6A5AE0, 0xB79BFF), dyn(0x6A5AE0, 0x7A5CE8))
+        default: nil
+        }
+    }
+
     /// Window background: the gradient plus the theme's texture.
     var ground: some View {
         Rectangle().fill(gradient).overlay {
@@ -79,6 +91,70 @@ struct CardFace: View {
                     line(0, .black.opacity(0.2), groove)
                     line(0.6, .black.opacity(0.4), stitch)
                     line(0, dyn(0x8A4A1C, 0xFFD3A1), stitch)
+                }
+            }
+    }
+}
+
+/// Button surface, as in the calendar: stitched leather, otherwise a flat fill with a thin lit edge.
+struct ButtonFace<S: InsettableShape>: View {
+    let theme: Backdrop
+    let shape: S
+    /// Colored button; the theme's surface when nil.
+    var tint: Color? = nil
+    var hover = false
+    var pressed = false
+    /// Sunken track of a segmented control.
+    var well = false
+    /// Thinner stitches for small buttons.
+    var small = false
+
+    var body: some View {
+        if theme == .leather, let surface = theme.theme?.surface {
+            leather(tint ?? surface)
+        } else {
+            shape.fill(tint ?? .primary.opacity(0.07))
+                .overlay(shape.fill(pressed ? Color.black.opacity(0.25) : .primary.opacity(hover ? 0.14 : 0)))
+                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(hover || pressed ? 0.6 : 0.28),
+                                                                    .white.opacity(hover || pressed ? 0.25 : 0.06)],
+                                                           startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        }
+    }
+
+    private func leather(_ fill: Color) -> some View {
+        let thread = tint == nil ? theme.accent?.text ?? .white : .white
+        return shape.fill(fill)
+            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+            .overlay {
+                Canvas { c, size in
+                    let r = CGRect(origin: .zero, size: size), face = shape.path(in: r)
+                    let bottom = CGPoint(x: 0, y: size.height)
+                    func shade(_ colors: [Color]) {
+                        c.fill(face, with: .linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: bottom))
+                    }
+                    c.fill(face, with: .tiledImage(Leather.fine))
+                    shade([.white.opacity(0.14), .clear, .black.opacity(0.1)])
+                    if pressed || well {
+                        shade([.black.opacity(0.34), .black.opacity(0.16)])
+                        c.stroke(shape.inset(by: 0.75).path(in: r), with: .color(.black.opacity(0.2)), lineWidth: 1.5)
+                    } else if hover {
+                        c.fill(face, with: .color(.white.opacity(0.1)))
+                    }
+                    guard !well else { return }
+                    let k: CGFloat = small ? 0.6 : 1
+                    let seam = shape.inset(by: small ? 1.6 : 3).path(in: r)
+                    func line(_ y: CGFloat, _ color: Color, _ style: StrokeStyle) {
+                        c.stroke(seam.offsetBy(dx: 0, dy: y * k), with: .color(color), style: style)
+                    }
+                    func stitch(_ width: CGFloat) -> StrokeStyle {
+                        StrokeStyle(lineWidth: width * k, lineCap: .round, dash: [4 * k, 3 * k])
+                    }
+                    let groove = StrokeStyle(lineWidth: 2.2 * k)
+                    line(0.5, .white.opacity(0.22), groove)
+                    line(0, .black.opacity(0.2), groove)
+                    line(0.6, .black.opacity(0.4), stitch(1.5))
+                    line(0, thread, stitch(1.5))
+                    line(-0.3, .white.opacity(0.6), stitch(0.5))
                 }
             }
     }

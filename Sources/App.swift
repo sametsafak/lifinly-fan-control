@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var monitors: [Any] = []
     private var updates: AnyCancellable?
     private var drawn = ""
+    private var bubble: NSPopover?
     private var shown: [Metric: Double] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -129,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Updater.shared.canRestart = { [weak self] in
             guard let self else { return false }
             return !model.watched && model.drafts.isEmpty
+        }
+        // A moment later, so the menu bar icon is in place.
+        Updater.shared.announce = { [weak self] updated in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.showBubble(updated: updated) }
         }
         Updater.shared.start()
     }
@@ -209,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// A flat panel instead of NSPopover: the popover's glass made WindowServer re-blur
     /// the whole panel on every frame of the spinning fans.
     @objc private func togglePanel() {
+        closeBubble()
         if panel != nil { return closePanel() }
         // The panel exists only while open, so it costs no CPU or memory when closed.
         let radius: CGFloat = 14
@@ -245,6 +251,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         watchOutsideClicks()
     }
 
+    private func showBubble(updated: Bool) {
+        closeBubble()
+        guard panel == nil, let button = statusItem.button else { return }
+        let popover = NSPopover()
+        popover.behavior = .applicationDefined
+        let host = NSHostingController(rootView: UpdateBubble(updated: updated) { [weak self] in self?.closeBubble() })
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        bubble = popover
+        guard updated else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak popover] in
+            if self?.bubble === popover { self?.closeBubble() }
+        }
+    }
+
+    private func closeBubble() {
+        bubble?.close()
+        bubble = nil
+    }
+
     /// Centered under the menu bar icon, kept on screen.
     private func placePanel() {
         guard let panel, let icon = statusItem.button?.window else { return }
@@ -273,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.orderOut(nil)
         panel.contentViewController = nil
         model.watched = windowVisible
+        Updater.shared.closed()
         releaseMemory()
     }
 
@@ -352,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         closed?.setFrameAutosaveName("")
         window = nil
         model.watched = panel != nil
+        Updater.shared.closed()
         DispatchQueue.main.async {
             // Leaving the Dock while still the active app makes the menu bar jump, so hand focus back first.
             NSApp.hide(nil)

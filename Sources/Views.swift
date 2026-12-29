@@ -138,16 +138,53 @@ struct Card<Content: View>: View {
 
 private let corner = RoundedRectangle(cornerRadius: 7, style: .continuous)
 
+/// Button background: the calendar's look on its themes, the app's own on the color backdrops.
+struct ButtonSurface<Themed: InsettableShape, Plain: Shape>: ViewModifier {
+    let shape: Themed
+    let plain: Plain
+    var on = true
+    /// Fill when on; nil (and blue, on themes) means the accent.
+    var color: Color? = nil
+    /// Fill opacity when off.
+    var idle = 0.09
+    var pressed = false
+    var small = false
+    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        let label = content.foregroundStyle(on ? Color.white : .primary)
+        if let accent = backdrop.accent {
+            label
+                .background {
+                    if on || idle > 0 {
+                        ButtonFace(theme: backdrop, shape: shape, tint: on ? (color == .blue ? nil : color) ?? accent.fill : nil,
+                                   hover: hover, pressed: pressed, small: small)
+                    } else {
+                        shape.fill(.primary.opacity(hover ? 0.1 : 0))
+                    }
+                }
+                .contentShape(shape)
+                .scaleEffect(pressed ? 0.9 : 1)
+                .animation(.easeOut(duration: 0.12), value: pressed)
+                .animation(.easeOut(duration: 0.12), value: hover)
+                .onHover { hover = $0 }
+        } else {
+            label
+                .background(on ? color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(brand) : AnyShapeStyle(.primary.opacity(idle)), in: plain)
+                .opacity(pressed ? 0.7 : 1)
+                .contentShape(plain)
+        }
+    }
+}
+
 struct PillButton: ButtonStyle {
     var filled = true
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(.body, design: .rounded, weight: .semibold))
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .foregroundStyle(filled ? .white : .primary)
-            .background(filled ? AnyShapeStyle(brand) : AnyShapeStyle(.primary.opacity(0.09)), in: corner)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(corner)
+            .modifier(ButtonSurface(shape: Capsule(), plain: corner, on: filled, pressed: configuration.isPressed))
     }
 }
 
@@ -158,10 +195,48 @@ struct TintButton: ButtonStyle {
         configuration.label
             .font(.system(.callout, design: .rounded, weight: .bold))
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .foregroundStyle(.white)
-            .background(color, in: corner)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(corner)
+            .modifier(ButtonSurface(shape: Capsule(), plain: corner, color: color, pressed: configuration.isPressed, small: true))
+    }
+}
+
+/// Segmented control: the calendar's capsule on its themes, the system one otherwise.
+struct Segments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let items: [(value: Value, title: String)]
+    @AppStorage("backdrop") private var backdrop = Backdrop.night
+    @Namespace private var space
+
+    var body: some View {
+        if let accent = backdrop.accent {
+            HStack(spacing: 0) {
+                ForEach(items, id: \.value) { item in
+                    let on = item.value == selection
+                    Button { withAnimation(.snappy(duration: 0.24)) { selection = item.value } } label: {
+                        Text(item.title)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+                            .foregroundStyle(backdrop == .leather ? .primary : on ? accent.text.mix(with: .primary, by: 0.4) : .primary.opacity(0.9))
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background {
+                        if on {
+                            ButtonFace(theme: backdrop, shape: Capsule(), small: true)
+                                .padding(3)
+                                .matchedGeometryEffect(id: "lens", in: space)
+                        }
+                    }
+                }
+            }
+            .frame(height: 34)
+            .background(ButtonFace(theme: backdrop, shape: Capsule(), well: true))
+        } else {
+            Picker("", selection: $selection) {
+                ForEach(items, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+        }
     }
 }
 
@@ -567,9 +642,7 @@ struct MainView: View {
                     }
                     .font(.system(.body, design: .rounded, weight: .medium))
                     .padding(.horizontal, 10).padding(.vertical, 9)
-                    .foregroundStyle(page == p ? .white : .primary)
-                    .background(page == p ? AnyShapeStyle(brand) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(Rectangle())
+                    .modifier(ButtonSurface(shape: Capsule(), plain: RoundedRectangle(cornerRadius: 10), on: page == p, idle: 0))
                 }
                 .buttonStyle(.plain)
                 .help(p.title)
@@ -924,9 +997,8 @@ struct ModeButton: View {
         Button { model.active = preset?.id } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(on ? .white : .primary)
                     .frame(width: 40, height: 40)
-                    .background(on ? AnyShapeStyle(brand) : AnyShapeStyle(.primary.opacity(0.11)), in: Circle())
+                    .modifier(ButtonSurface(shape: Circle(), plain: Circle(), on: on, idle: 0.11, small: true))
                 Text(name).font(.system(size: 10, weight: on ? .semibold : .regular))
                     .foregroundStyle(on ? .primary : .secondary)
                     .multilineTextAlignment(.center).lineLimit(2)
@@ -942,6 +1014,7 @@ struct ModeButton: View {
 // MARK: - Status
 
 struct StatusView: View {
+    @AppStorage("backdrop") private var backdrop = Backdrop.night
     @ObservedObject var model: Model
     let showPalms: () -> Void
     @State private var minutes = 5.0
@@ -1020,12 +1093,8 @@ struct StatusView: View {
             HStack {
                 Text(L("Ne oldu?", "What happened?")).font(.headline)
                 Spacer()
-                Picker("", selection: $minutes) {
-                    Text(L("5 dk", "5 min")).tag(5.0)
-                    Text(L("15 dk", "15 min")).tag(15.0)
-                    Text(L("1 saat", "1 hour")).tag(60.0)
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                Segments(selection: $minutes, items: [(5.0, L("5 dk", "5 min")), (15.0, L("15 dk", "15 min")), (60.0, L("1 saat", "1 hour"))])
+                    .frame(width: backdrop.accent == nil ? 180 : 220)
             }
             .padding(.bottom, 10)
             chart(L("Sıcaklık (°C)", "Temperature (°C)"), \.temp, .orange, 20...105)
@@ -1542,9 +1611,7 @@ struct PresetsView: View {
         Button { model.active = id } label: {
             Text(L("Etkinleştir", "Activate")).font(.caption.weight(.semibold)).lineLimit(1)
                 .frame(maxWidth: .infinity).padding(.vertical, 3)
-                .foregroundStyle(.white)
-                .background(brand, in: corner)
-                .contentShape(corner)
+                .modifier(ButtonSurface(shape: Capsule(), plain: corner, small: true))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8).padding(.bottom, 6)
@@ -1915,6 +1982,38 @@ struct Sparkline: Shape {
     }
 }
 
+// MARK: - Update bubble
+
+/// Under the menu bar icon: a new version to install, or one just installed.
+struct UpdateBubble: View {
+    @ObservedObject private var updater = Updater.shared
+    let updated: Bool
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+            if !updated {
+                Button(L("Güncelle", "Update")) { Task { await updater.install(manual: true) } }.buttonStyle(PillButton())
+                    .disabled(updater.status == .installing)
+            }
+            Button(L("Kapat", "Close"), systemImage: "xmark", action: close)
+                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .fixedSize()
+    }
+
+    private var title: String {
+        if updated { return L("Sürüm \(updater.version) kuruldu", "Updated to version \(updater.version)") }
+        return switch updater.status {
+        case .installing: L("Güncelleniyor…", "Updating…")
+        case .failed: L("Güncellenemedi", "Update failed")
+        default: L("Yeni sürüm: \(updater.latest ?? "")", "New version: \(updater.latest ?? "")")
+        }
+    }
+}
+
 // MARK: - Settings
 
 struct SettingsView: View {
@@ -1954,7 +2053,7 @@ struct SettingsView: View {
                     Text(updateStatus).foregroundStyle(.secondary)
                 }
                 if updater.latest != nil {
-                    Button(L("Güncelle", "Update")) { Task { await updater.install() } }.buttonStyle(PillButton())
+                    Button(L("Güncelle", "Update")) { Task { await updater.install(manual: true) } }.buttonStyle(PillButton())
                         .disabled(updater.status == .installing)
                 } else {
                     Button(L("Şimdi denetle", "Check now")) { Task { await updater.check() } }.buttonStyle(PillButton())
@@ -1978,12 +2077,10 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 8)
             row("thermometer.high", L("Kısılma uyarısını dene", "Try the throttling warning"), stacks: true) {
-                Picker("", selection: $model.simulatedThermal) {
-                    Text(L("Kapalı", "Off")).tag(ProcessInfo.ThermalState?.none)
-                    Text(L("Hafif", "Light")).tag(ProcessInfo.ThermalState?.some(.fair))
-                    Text(L("Ciddi", "Heavy")).tag(ProcessInfo.ThermalState?.some(.serious))
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Segments(selection: $model.simulatedThermal, items: [(ProcessInfo.ThermalState?.none, L("Kapalı", "Off")),
+                                                                    (.some(.fair), L("Hafif", "Light")),
+                                                                    (.some(.serious), L("Ciddi", "Heavy"))])
+                    .fixedSize()
             }
             row("cpu", L("CPU yükü rengini dene", "Try the CPU load color")) {
                 Button(model.simulatedCPU.map { pct($0) } ?? L("Artışı canlandır", "Animate rise")) { model.simulateLoad() }
