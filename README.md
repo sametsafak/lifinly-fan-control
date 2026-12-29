@@ -5,7 +5,7 @@
 <p align="center">Take control of your Mac's fans from the menu bar.<br>Native SwiftUI, built for Apple Silicon.</p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download</b></a> ·
+  <a href="../../releases/latest/download/Fan-Control.zip"><b>Download</b></a> ·
   <a href="#installation">Installation</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
@@ -50,7 +50,7 @@ Click it for the compact panel:
 
 Requires an Apple Silicon Mac with fans, running macOS 15 or later.
 
-1. Download `Fan-Control.zip` from [Releases](../../releases) and unzip it.
+1. [Download Fan-Control.zip](../../releases/latest/download/Fan-Control.zip) and unzip it.
 2. Move `Lifinly Fan Control.app` to your Applications folder.
 3. Open the app. It is signed with a Developer ID and notarized by Apple.
 
@@ -60,7 +60,14 @@ Changing fan speed requires root access. The app installs a small helper ([Sourc
 
 ## Uninstall
 
-Remove the helper from Settings (or run `sudo sh uninstall.sh`), then delete the app.
+1. In the app, open **Settings**, find **Fan helper** and click the trash icon next to it.
+2. Quit the app and move `Lifinly Fan Control.app` from Applications to the Trash.
+
+Already deleted the app? Remove the leftover helper by pasting this into Terminal (any folder):
+
+```bash
+sudo sh -c 'launchctl bootout system/local.fanim.helper; rm -f /Library/LaunchDaemons/local.fanim.helper.plist /Library/PrivilegedHelperTools/local.fanim.helper /var/run/fanim.sock'
+```
 
 ## Build from source
 
