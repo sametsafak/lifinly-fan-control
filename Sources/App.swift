@@ -103,6 +103,20 @@ private final class ShadowView: NSView {
     }
 }
 
+private final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func fire() { run() }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
@@ -215,6 +229,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the whole panel on every frame of the spinning fans.
     @objc private func togglePanel() {
         closeBubble()
+        if let event = NSApp.currentEvent, event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
+            return showMenu()
+        }
         if panel != nil { return closePanel() }
         // The panel exists only while open, so it costs no CPU or memory when closed.
         let radius: CGFloat = 14
@@ -249,6 +266,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.watched = true
         new.makeKeyAndOrderFront(nil)
         watchOutsideClicks()
+    }
+
+    /// Right click (or Control-click) on the menu bar icon.
+    private func showMenu() {
+        closePanel()
+        let menu = NSMenu()
+        menu.addItem(ActionItem(L("Lifinly Fan Control'ü aç", "Open Lifinly Fan Control")) { [weak self] in self?.showWindow() })
+        menu.addItem(ActionItem(L("Ayarlar…", "Settings…")) { [weak self] in self?.showSettings() })
+        if model.helperOK {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: L("Fan modu", "Fan mode")))
+            let modes: [(UUID?, String)] = [(nil, "Apple")] + model.presets.map { ($0.id, $0.name.isEmpty ? L("(adsız)", "(unnamed)") : presetName($0.name)) }
+            for (id, name) in modes {
+                let item = ActionItem(name) { [weak self] in self?.model.active = id }
+                item.state = model.active == id ? .on : .off
+                menu.addItem(item)
+            }
+        }
+        menu.addItem(.separator())
+        let updater = Updater.shared
+        if let latest = updater.latest {
+            menu.addItem(ActionItem(L("Güncelle (sürüm \(latest))", "Update to version \(latest)")) { Task { await updater.install(manual: true) } })
+        } else {
+            menu.addItem(ActionItem(L("Güncellemeleri denetle", "Check for updates")) { [weak self] in
+                self?.showSettings()
+                Task { await updater.check() }
+            })
+        }
+        menu.addItem(.separator())
+        menu.addItem(ActionItem(L("Çıkış", "Quit")) { NSApp.terminate(nil) })
+        // Attached only for this click, so a left click still opens the panel.
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    private func showSettings() {
+        UserDefaults.standard.set(Page.settings.rawValue, forKey: "page")
+        showWindow()
     }
 
     private func showBubble(updated: Bool) {
