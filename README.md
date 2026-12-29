@@ -6,7 +6,6 @@
 
 <p align="center">
   <a href="../../releases/latest/download/Fan-Control.zip"><b>Download</b></a> ·
-  <a href="#install">Install</a> ·
   <a href="#for-developers-build-from-source">For developers</a>
 </p>
 
