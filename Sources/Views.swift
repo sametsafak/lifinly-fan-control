@@ -1948,7 +1948,11 @@ struct SettingsView: View {
             }
             Divider()
             row("shippingbox", L("Sürüm \(updater.version)", "Version \(updater.version)"), stacks: true) {
-                Text(updateStatus).foregroundStyle(.secondary)
+                if updater.status == .current {
+                    Label(updateStatus, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Text(updateStatus).foregroundStyle(.secondary)
+                }
                 if updater.latest != nil {
                     Button(L("Güncelle", "Update")) { Task { await updater.install() } }.buttonStyle(PillButton())
                         .disabled(updater.status == .installing)
