@@ -809,7 +809,7 @@ struct PanelView: View {
         let bars = [layout.bar1, layout.bar2].filter { $0 != .none }
         let lines = [layout.top, layout.bottom].filter { $0 != .none }
         let values = Dictionary(layout.all.map { ($0, model.value($0)) }, uniquingKeysWith: { a, _ in a })
-        let image = menuImage(layout, values)
+        let image = menuImage(layout, values, warning: model.warningColor)
         return HStack(spacing: 10) {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(Array(bars.enumerated()), id: \.offset) { i, m in
