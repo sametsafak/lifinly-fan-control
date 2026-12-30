@@ -181,10 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             if shown[metric].map({ abs(now - $0) >= step || (now != $0 && (now == 0 || now == 100)) }) ?? true { shown[metric] = now }
         }
-        let key = layout.all.map { "\($0.rawValue):\(Int(shown[$0] ?? 0))" }.joined(separator: "|") + "|\(isTurkish)|\(model.thermal.rawValue)"
+        let key = layout.all.map { "\($0.rawValue):\(Int(shown[$0] ?? 0))" }.joined(separator: "|") + "|\(isTurkish)|\(model.thermal.rawValue)|\(model.slowClock != nil)"
         guard key != drawn else { return }
         drawn = key
-        let image = menuImage(layout, shown, warning: model.thermal == .nominal ? nil : model.throttleColor)
+        let image = menuImage(layout, shown, warning: model.warningColor)
         statusItem.button?.image = image
         statusItem.length = image.size.width
     }

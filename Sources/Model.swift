@@ -166,7 +166,7 @@ final class Model: ObservableObject {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
     }
     var temp = 0.0
-    /// macOS thermal state; above nominal means the system is throttling.
+    /// macOS thermal state; above nominal the system may be throttling.
     var thermal = ProcessInfo.ThermalState.nominal
     /// Fake thermal state for testing; not saved, doesn't affect fans.
     @Published var simulatedThermal: ProcessInfo.ThermalState? { didSet { tick() } }
@@ -184,18 +184,30 @@ final class Model: ObservableObject {
             simulatedCPU = nil
         }
     }
+    /// Set while the measured CPU clock stays low under load (direct build only).
+    var slowClock: (ghz: Double, max: Double)?
+#if !APPSTORE
+    private let clock = CPUClock()
+#endif
     var throttleText: String? {
-        switch thermal {
+        if slowClock != nil { return L("CPU throttling var", "CPU is throttling") }
+        return switch thermal {
         case .nominal: nil
         case .fair: L("Hafif CPU throttling olabilir", "Possible light CPU throttling")
         default: L("CPU throttling var", "CPU is throttling")
         }
     }
     var throttleDetail: String {
-        thermal == .fair ? L("macOS sıcaklık yüzünden CPU hızını düşürüyor olabilir.", "macOS may be lowering CPU speed due to heat.")
+        if let slowClock {
+            let now = String(format: "%.1f", slowClock.ghz), top = String(format: "%.1f", slowClock.max)
+            return L("Yük altında \(now) GHz'de kalıyor (en fazla \(top) GHz).", "Only \(now) GHz under load (up to \(top) GHz).")
+        }
+        return thermal == .fair ? L("macOS sıcaklık yüzünden CPU hızını düşürüyor olabilir.", "macOS may be lowering CPU speed due to heat.")
             : L("macOS yüksek sıcaklık yüzünden CPU hızını düşürüyor.", "macOS is lowering CPU speed due to high heat.")
     }
-    var throttleColor: NSColor { thermal == .fair ? .systemOrange : .systemRed }
+    var throttleColor: NSColor { thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? .systemRed : .systemOrange }
+    /// Color of the menu bar warning; nil while there is nothing to warn about.
+    var warningColor: NSColor? { throttleText == nil ? nil : throttleColor }
     /// CPU/GPU usage; measured only while the panel or window is open.
     var usage = Usage()
     private let usageReader = UsageReader()
@@ -286,6 +298,12 @@ final class Model: ObservableObject {
 
     func tick() {
         thermal = simulatedThermal ?? ProcessInfo.processInfo.thermalState
+#if !APPSTORE
+        // Low Power Mode slows the CPU on purpose; that isn't throttling.
+        clock?.measure()
+        let slow = clock?.slow
+        slowClock = simulatedThermal != nil || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : slow.map { ($0.ghz, $0.maxGHz) }
+#endif
         guard let smc else { return }
         let now = max(average(sensors.filter { !$0.hasPrefix("Tg") }), average(sensors.filter { $0.hasPrefix("Tg") }))
         // Smooth so fans don't oscillate on spikes; react faster to rises.
